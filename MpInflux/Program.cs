@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using InfluxDB.Client;
 using InfluxDB.Client.Core.Flux.Domain;
 using NodaTime;
@@ -26,7 +27,12 @@ public class Program
             Console.Write("Trend Name 2\n");
             Console.Write("...\n");
             Console.Write("\n");
-            Console.Write("This utilizes a simple walk-back alignment algorithm. Output time is in UTC.\n");
+            Console.Write("Options:\n");
+            Console.Write("  --mp   Output in mp format: each trend name followed by its raw time/value rows.\n");
+            Console.Write("  --cst  Treat the start and end dates as US Central time, and output time in US Central time.\n");
+            Console.Write("\n");
+            Console.Write("This utilizes a simple walk-back alignment algorithm.\n");
+            Console.Write("Start date, end date, and output time are in UTC unless --cst is given.\n");
 
             return 0;
         }
@@ -89,6 +95,24 @@ public class Program
         return success ? 0 : 1;
     }
 
+    /// <summary>
+    /// Formats a start/end date from the input file for use in a Flux range() call.
+    /// With Tz.Cst the date is interpreted as US Central local time and converted to the matching UTC instant.
+    /// </summary>
+    public static string RangeTime(DateTime dateTime, Tz tz)
+    {
+        if (tz == Tz.Utc) return dateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        if (tz == Tz.Cst)
+        {
+            var dateTimeZone = DateTimeZoneProviders.Tzdb["America/Chicago"];
+            var utc = LocalDateTime.FromDateTime(dateTime).InZoneLeniently(dateTimeZone).ToInstant().ToDateTimeUtc();
+            return utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        }
+
+        throw new NotImplementedException();
+    }
+
     public static async Task<(string, bool)> GetOutputMp(string inputText, Tz tz)
     {
         var lines = inputText.Split('\n');
@@ -139,7 +163,7 @@ public class Program
             string orStatement = string.Join(" or ", trendBatch.Select(s => $"r._measurement == \"{s}\""));
 
             // Generate query based on input and alignment
-            var query = $"from(bucket: \"{bucket}\") |> range(start: {startDate:yyyy-MM-dd}, stop: {endDate:yyyy-MM-dd}) |> filter(fn: (r) => {orStatement})";
+            var query = $"from(bucket: \"{bucket}\") |> range(start: {RangeTime(startDate, tz)}, stop: {RangeTime(endDate, tz)}) |> filter(fn: (r) => {orStatement})";
             List<FluxTable> fluxTables = await queryApi.QueryAsync(query, org);
             string currentMeasurement = "";
 
@@ -280,7 +304,7 @@ public class Program
             string orStatement = string.Join(" or ", trendBatch.Select(s => $"r._measurement == \"{s}\""));
 
             // Generate query based on input and alignment
-            var query = $"from(bucket: \"{bucket}\") |> range(start: {startDate:yyyy-MM-dd}, stop: {endDate:yyyy-MM-dd}) |> filter(fn: (r) => {orStatement})";
+            var query = $"from(bucket: \"{bucket}\") |> range(start: {RangeTime(startDate, tz)}, stop: {RangeTime(endDate, tz)}) |> filter(fn: (r) => {orStatement})";
             List<FluxTable> fluxTables = await queryApi.QueryAsync(query, org);
             string currentMeasurement = "";
 
